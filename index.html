@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HandWrite - Handwritten Notes Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Kalam:wght@300;400;700&family=Patrick+Hand&family=Satisfy&family=Shadows+Into+Light&family=Amatic+SC:wght@400;700&family=Sacramento&family=Gochi+Hand&family=Rock+Salt&family=Homemade+Apple&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #1c1917;
+            --panel: #231f1d;
+            --card: #2e2a27;
+            --card-hover: #3a3532;
+            --accent: #e8a040;
+            --accent-hover: #d4901e;
+            --text: #f5f0eb;
+            --text-muted: #a8a099;
+            --border: #44403c;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--panel); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+        .accordion-content { max-height: 0; overflow: hidden; transition: max-height 0.35s ease; }
+        .accordion-content.open { max-height: 800px; }
+        .accordion-icon { transition: transform 0.3s ease; }
+        .accordion-icon.open { transform: rotate(180deg); }
+
+        .font-btn { transition: all 0.2s ease; border: 2px solid transparent; }
+        .font-btn:hover { border-color: var(--border); background: var(--card-hover); }
+        .font-btn.active { border-color: var(--accent); background: rgba(232,160,64,0.12); }
+
+        .ink-swatch { width: 32px; height: 32px; border-radius: 50%; cursor: pointer; transition: all 0.2s; border: 3px solid transparent; }
+        .ink-swatch:hover { transform: scale(1.15); }
+        .ink-swatch.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+        .paper-btn { transition: all 0.2s; border: 2px solid transparent; }
+        .paper-btn:hover { border-color: var(--border); }
+        .paper-btn.active { border-color: var(--accent); }
+
+        input[type="range"] { -webkit-appearance: none; background: var(--border); height: 4px; border-radius: 2px; outline: none; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); cursor: pointer; }
+        input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); cursor: pointer; border: none; }
+
+        textarea { resize: none; }
+        textarea:focus { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+
+        .btn-primary { background: var(--accent); color: #1a1a1a; font-weight: 600; transition: all 0.2s; }
+        .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+        .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); transition: all 0.2s; }
+        .btn-secondary:hover { background: var(--card-hover); border-color: var(--text-muted); }
+
+        .preview-page { box-shadow: 0 4px 24px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05); transition: transform 0.2s; }
+        .preview-page:hover { transform: scale(1.005); }
+
+        .toast { animation: slideIn 0.3s ease, fadeOut 0.3s ease 2.7s forwards; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes fadeOut { to { transform: translateX(100%); opacity: 0; } }
+
+        .badge { background: linear-gradient(135deg, #e8a040, #d4701e); color: #1a1a1a; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+
+        @keyframes pulse-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(232,160,64,0.3); } 50% { box-shadow: 0 0 12px 4px rgba(232,160,64,0.15); } }
+        .glow-pulse { animation: pulse-glow 3s ease-in-out infinite; }
+
+        #signature-canvas { touch-action: none; cursor: crosshair; }
+
+        @media (max-width: 900px) {
+            .main-layout { flex-direction: column !important; }
+            .left-panel { width: 100% !important; max-height: 50vh; }
+            .right-panel { width: 100% !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen overflow-x-hidden">
+    <!-- Header -->
+    <header class="sticky top-0 z-50 border-b" style="background:var(--panel);border-color:var(--border)">
+        <div class="max-w-[1800px] mx-auto px-4 py-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:var(--accent)">
+                    <i class="fa-solid fa-pen-nib text-base" style="color:#1a1a1a"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold leading-tight" style="color:var(--text)">HandWrite</h1>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs" style="color:var(--text-muted)">All features free</span>
+                        <span class="badge">PRO</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="shuffleSeed()" class="btn-secondary px-3 py-2 rounded-lg text-sm flex items-center gap-2" title="Shuffle handwriting variations">
+                    <i class="fa-solid fa-shuffle"></i><span class="hidden sm:inline">Shuffle</span>
+                </button>
+                <button onclick="exportPNG()" class="btn-secondary px-3 py-2 rounded-lg text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-image"></i><span class="hidden sm:inline">PNG</span>
+                </button>
+                <button onclick="exportPDF()" class="btn-primary px-4 py-2 rounded-lg text-sm flex items-center gap-2 glow-pulse">
+                    <i class="fa-solid fa-file-pdf"></i><span class="hidden sm:inline">Export PDF</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-layout flex" style="height:calc(100vh - 60px)">
+        <!-- Left Panel -->
+        <aside class="left-panel flex flex-col border-r" style="width:400px;min-width:320px;background:var(--panel);border-color:var(--border)">
+            <!-- Text Editor -->
+            <div class="p-4 border-b" style="border-color:var(--border)">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-sm font-semibold" style="color:var(--text-muted)">Your Text</label>
+                    <span id="char-count" class="text-xs" style="color:var(--text-muted)">0 chars</span>
+                </div>
+                <textarea id="text-input" rows="8" class="w-full rounded-lg p-3 text-sm leading-relaxed" style="background:var(--card);color:var(--text);border:1px solid var(--border)" placeholder="Type or paste your text here...">Dear Friend,
+
+I hope this letter finds you well. I wanted to share some thoughts that have been on my mind lately.
+
+There is something magical about putting pen to paper, watching the ink flow and form the shapes of words that carry meaning. In a world of keyboards and screens, handwriting remains a deeply personal expression of who we are.
+
+The way each letter curves slightly differently, the pressure of the stroke, the tiny imperfections — these are what make handwritten words feel alive, human, and real.
+
+I believe we should never let this art fade away. Write a letter, keep a journal, or simply doodle in the margins. Your handwriting is uniquely yours.
+
+Warmly,
+Your Friend</textarea>
+            </div>
+
+            <!-- Controls (Scrollable) -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-2">
+                <!-- Handwriting Style -->
+                <div class="rounded-lg" style="background:var(--card)">
+                    <button onclick="toggleAccordion('handwriting')" class="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold">
+                        <span><i class="fa-solid fa-pen-fancy mr-2" style="color:var(--accent)"></i>Handwriting Style</span>
+                        <i id="icon-handwriting" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
+                    </button>
+                    <div id="section-handwriting" class="accordion-content open px-4 pb-4">
+                        <div id="font-grid" class="grid grid-cols-2 gap-2 mb-3"></div>
+                        <div class="space-y-3">
+                            <div>
+                                <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Font Size</span><span id="val-fontSize" style="color:var(--accent)">28px</span></div>
+                                <input type="range" id="ctrl-fontSize" min="14" max="48" value="28" class="w-full" oninput="updateState('fontSize',+this.value)">
+                            </div>
+                            <div>
+                                <label class="text-xs mb-1 block" style="color:var(--text-muted)">Ink Color</label>
+                                <div id="ink-swatches" class="flex flex-wrap gap-2 mb-2"></div>
+                                <div class="flex items-center gap-2">
+                                    <input type="color" id="custom-ink" value="#1e3a5f" class="w-8 h-8 rounded cursor-pointer" style="background:none;border:none" onchange="setInkColor(this.value)">
+                                    <span class="text-xs" style="color:var(--text-muted)">Custom color</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Paper Settings -->
+                <div class="rounded-lg" style="background:var(--card)">
+                    <button onclick="toggleAccordion('paper')" class="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold">
+                        <span><i class="fa-solid fa-file-lines mr-2" style="color:var(--accent)"></i>Paper Settings</span>
+                        <i id="icon-paper" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
+                    </button>
+                    <div id="section-paper" class="accordion-content px-4 pb-4">
+                        <div class="grid grid-cols-3 gap-2 mb-3" id="paper-type-grid"></div>
+                        <div class="grid grid-cols-2 gap-2 mb-3">
+                            <div>
+                                <label class="text-xs mb-1 block" style="color:var(--text-muted)">Page Size</label>
+                                <select id="ctrl-pageSize" class="w-full rounded px-2 py-1.5 text-xs" style="background:var(--panel);color:var(--text);border:1px solid var(--border)" onchange="updateState('pageSize',this.value)">
+                                    <option value="A4">A4 (210×297mm)</option>
+                                    <option value="Letter">Letter (8.5×11")</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-xs mb-1 block" style="color:var(--text-muted)">Paper Color</label>
+                                <select id="ctrl-paperColor" class="w-full rounded px-2 py-1.5 text-xs" style="background:var(--panel);color:var(--text);border:1px solid var(--border)" onchange="updateState('paperColor',this.value)">
+                                    <option value="white">White</option>
+                                    <option value="cream">Cream</option>
+                                    <option value="aged">Aged</option>
+                                    <option value="yellow">Yellow Pad</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Spacing & Layout -->
+                <div class="rounded-lg" style="background:var(--card)">
+                    <button onclick="toggleAccordion('spacing')" class="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold">
+                        <span><i class="fa-solid fa-arrows-left-right mr-2" style="color:var(--accent)"></i>Spacing & Layout</span>
+                        <i id="icon-spacing" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
+                    </button>
+                    <div id="section-spacing" class="accordion-content px-4 pb-4 space-y-3">
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Letter Spacing</span><span id="val-letterSpacing" style="color:var(--accent)">1.0</span></div>
+                            <input type="range" id="ctrl-letterSpacing" min="0.7" max="2.0" step="0.05" value="1.0" class="w-full" oninput="updateState('letterSpacing',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Word Spacing</span><span id="val-wordSpacing" style="color:var(--accent)">1.2</span></div>
+                            <input type="range" id="ctrl-wordSpacing" min="0.5" max="3.0" step="0.1" value="1.2" class="w-full" oninput="updateState('wordSpacing',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Line Spacing</span><span id="val-lineSpacing" style="color:var(--accent)">1.8</span></div>
+                            <input type="range" id="ctrl-lineSpacing" min="1.2" max="3.5" step="0.1" value="1.8" class="w-full" oninput="updateState('lineSpacing',+this.value)">
+                        </div>
+                        <div>
+                            <label class="text-xs mb-1 block" style="color:var(--text-muted)">Alignment</label>
+                            <div class="flex gap-1">
+                                <button onclick="updateState('alignment','left')" id="align-left" class="flex-1 py-1.5 rounded text-xs font-semibold" style="background:var(--accent);color:#1a1a1a"><i class="fa-solid fa-align-left mr-1"></i>Left</button>
+                                <button onclick="updateState('alignment','center')" id="align-center" class="flex-1 py-1.5 rounded text-xs font-semibold" style="background:var(--panel);color:var(--text-muted);border:1px solid var(--border)"><i class="fa-solid fa-align-center mr-1"></i>Center</button>
+                                <button onclick="updateState('alignment','right')" id="align-right" class="flex-1 py-1.5 rounded text-xs font-semibold" style="background:var(--panel);color:var(--text-muted);border:1px solid var(--border)"><i class="fa-solid fa-align-right mr-1"></i>Right</button>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Top Margin</span><span id="val-marginTop" style="color:var(--accent)">80px</span></div>
+                            <input type="range" id="ctrl-marginTop" min="30" max="160" value="80" class="w-full" oninput="updateState('marginTop',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Left Margin</span><span id="val-marginLeft" style="color:var(--accent)">70px</span></div>
+                            <input type="range" id="ctrl-marginLeft" min="30" max="160" value="70" class="w-full" oninput="updateState('marginLeft',+this.value)">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Realism Effects -->
+                <div class="rounded-lg" style="background:var(--card)">
+                    <button onclick="toggleAccordion('effects')" class="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold">
+                        <span><i class="fa-solid fa-wand-magic-sparkles mr-2" style="color:var(--accent)"></i>Realism Effects</span>
+                        <i id="icon-effects" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
+                    </button>
+                    <div id="section-effects" class="accordion-content px-4 pb-4 space-y-3">
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Effect Strength</span><span id="val-effectStrength" style="color:var(--accent)">50%</span></div>
+                            <input type="range" id="ctrl-effectStrength" min="0" max="100" value="50" class="w-full" oninput="updateState('effectStrength',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Wobble</span><span id="val-wobble" style="color:var(--accent)">50%</span></div>
+                            <input type="range" id="ctrl-wobble" min="0" max="100" value="50" class="w-full" oninput="updateState('wobble',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Size Variation</span><span id="val-sizeVariation" style="color:var(--accent)">40%</span></div>
+                            <input type="range" id="ctrl-sizeVariation" min="0" max="100" value="40" class="w-full" oninput="updateState('sizeVariation',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Opacity Variation</span><span id="val-opacityVariation" style="color:var(--accent)">30%</span></div>
+                            <input type="range" id="ctrl-opacityVariation" min="0" max="100" value="30" class="w-full" oninput="updateState('opacityVariation',+this.value)">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Rotation Variation</span><span id="val-rotationVariation" style="color:var(--accent)">40%</span></div>
+                            <input type="range" id="ctrl-rotationVariation" min="0" max="100" value="40" class="w-full" oninput="updateState('rotationVariation',+this.value)">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Extras -->
+                <div class="rounded-lg" style="background:var(--card)">
+                    <button onclick="toggleAccordion('extras')" class="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold">
+                        <span><i class="fa-solid fa-star mr-2" style="color:var(--accent)"></i>Extras</span>
+                        <i id="icon-extras" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
+                    </button>
+                    <div id="section-extras" class="accordion-content px-4 pb-4 space-y-3">
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="ctrl-showPageNumbers" class="w-4 h-4 rounded accent-amber-500" onchange="updateState('showPageNumbers',this.checked)">
+                            <span class="text-sm">Show page numbers</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="ctrl-showDate" class="w-4 h-4 rounded accent-amber-500" onchange="updateState('showDate',this.checked)">
+                            <span class="text-sm">Show date header</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="ctrl-inkBleed" class="w-4 h-4 rounded accent-amber-500" checked onchange="updateState('inkBleed',this.checked)">
+                            <span class="text-sm">Ink bleed effect</span>
+                        </label>
+                        <div>
+                            <label class="text-xs mb-2 block" style="color:var(--text-muted)">Signature (draw below)</label>
+                            <canvas id="signature-canvas" width="340" height="100" class="w-full rounded-lg" style="background:#faf8f5;border:1px solid var(--border)"></canvas>
+                            <div class="flex gap-2 mt-2">
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" id="ctrl-includeSignature" class="w-4 h-4 rounded accent-amber-500" onchange="updateState('includeSignature',this.checked)">
+                                    <span class="text-xs">Include on last page</span>
+                                </label>
+                                <button onclick="clearSignature()" class="ml-auto text-xs px-2 py-1 rounded" style="background:var(--panel);color:var(--text-muted)">Clear</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right Panel: Preview -->
+        <div class="right-panel flex-1 overflow-y-auto p-6" style="background:var(--bg)">
+            <div class="max-w-[700px] mx-auto">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <span id="page-info" class="text-sm font-semibold" style="color:var(--text-muted)">Page 1 of 1</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="adjustZoom(-0.1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)"><i class="fa-solid fa-minus text-xs"></i></button>
+                        <span id="zoom-level" class="text-xs w-12 text-center" style="color:var(--text-muted)">100%</span>
+                        <button onclick="adjustZoom(0.1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)"><i class="fa-solid fa-plus text-xs"></i></button>
+                    </div>
+                </div>
+                <div id="preview-container" class="space-y-6 flex flex-col items-center"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-20 right-4 z-[100] space-y-2"></div>
+
+    <script>
+    /* ===== State ===== */
+    const state = {
+        text: '',
+        fontFamily: 'Caveat',
+        fontSize: 28,
+        inkColor: '#1e3a5f',
+        paperType: 'lined',
+        pageSize: 'A4',
+        paperColor: 'white',
+        letterSpacing: 1.0,
+        wordSpacing: 1.2,
+        lineSpacing: 1.8,
+        marginTop: 80,
+        marginBottom: 60,
+        marginLeft: 70,
+        marginRight: 70,
+        alignment: 'left',
+        effectStrength: 50,
+        wobble: 50,
+        sizeVariation: 40,
+        opacityVariation: 30,
+        rotationVariation: 40,
+        showPageNumbers: false,
+        showDate: false,
+        inkBleed: true,
+        includeSignature: false,
+        seed: 42,
+        zoom: 1.0
+    };
+
+    const PAGE_SIZES = { A4: { w: 794, h: 1123 }, Letter: { w: 816, h: 1056 } };
+    const PAPER_COLORS = { white: '#ffffff', cream: '#fdf6e3', aged: '#f5f0e8', yellow: '#fff9c4' };
+
+    const FONTS = [
+        { name: 'Caveat', label: 'Caveat' },
+        { name: 'Dancing Script', label: 'Dancing Script' },
+        { name: 'Indie Flower', label: 'Indie Flower' },
+        { name: 'Kalam', label: 'Kalam' },
+        { name: 'Patrick Hand', label: 'Patrick Hand' },
+        { name: 'Satisfy', label: 'Satisfy' },
+        { name: 'Shadows Into Light', label: 'Shadows' },
+        { name: 'Amatic SC', label: 'Amatic SC' },
+        { name: 'Sacramento', label: 'Sacramento' },
+        { name: 'Gochi Hand', label: 'Gochi Hand' },
+        { name: 'Rock Salt', label: 'Rock Salt' },
+        { name: 'Homemade Apple', label: 'Apple' },
+    ];
+
+    const INK_PRESETS = [
+        { name: 'Blue', color: '#1e3a5f' },
+        { name: 'Black', color: '#1a1a1a' },
+        { name: 'Red', color: '#8b1a1a' },
+        { name: 'Green', color: '#1a4a2e' },
+        { name: 'Purple', color: '#4a1a6b' },
+        { name: 'Brown', color: '#5c3a1e' },
+        { name: 'Navy', color: '#0a1628' },
+        { name: 'Teal', color: '#1a4a4a' },
+    ];
+
+    const PAPER_TYPES = [
+        { id: 'blank', label: 'Blank', icon: 'fa-file' },
+        { id: 'lined', label: 'Lined', icon: 'fa-grip-lines' },
+        { id: 'ruled', label: 'Ruled', icon: 'fa-list' },
+        { id: 'grid', label: 'Grid', icon: 'fa-border-all' },
+        { id: 'dotgrid', label: 'Dots', icon: 'fa-braille' },
+        { id: 'yellow', label: 'Legal', icon: 'fa-sticky-note' },
+    ];
+
+    /* ===== Seeded Random ===== */
+    function createRng(seed) {
+        let s = seed % 2147483647;
+        if (s <= 0) s += 2147483646;
+        return function() {
+            s = (s * 16807) % 2147483647;
+            return (s - 1) / 2147483646;
+        };
+    }
+
+    /* ===== Rendering Engine ===== */
+    function renderAllPages(scale) {
+        scale = scale || 1;
+        const ps = PAGE_SIZES[state.pageSize];
+        const W = ps.w, H = ps.h;
+        const text = state.text || '';
+        const fontSize = state.fontSize;
+        const fontFamily = state.fontFamily;
+        const inkColor = state.inkColor;
+        const marginTop = state.marginTop;
+        const marginBottom = state.marginBottom;
+        const marginLeft = state.marginLeft;
+        const marginRight = state.marginRight;
+        const contentW = W - marginLeft - marginRight;
+        const contentH = H - marginTop - marginBottom;
+        const lineH = fontSize * state.lineSpacing;
+        const rand = createRng(state.seed);
+
+        // Effect multipliers
+        const eStr = state.effectStrength / 100;
+        const wobbleAmt = (state.wobble / 100) * eStr;
+        const sizeAmt = (state.sizeVariation / 100) * eStr;
+        const opacityAmt = (state.opacityVariation / 100) * eStr;
+        const rotAmt = (state.rotationVariation / 100) * eStr;
+
+        // Word wrap: build lines
+        const paragraphs = text.split('\n');
+        const allLines = [];
+
+        const measureCtx = document.createElement('canvas').getContext('2d');
+        measureCtx.font = `${fontSize}px "${fontFamily}"`;
+
+        for (const para of paragraphs) {
+            if (para.trim() === '') {
+                allLines.push({ type: 'empty' });
+                continue;
+            }
+            const words = para.split(/\s+/).filter(w => w.length > 0);
+            let curLine = [];
+            let curWidth = 0;
+
+            for (const word of words) {
+                let wordW = 0;
+                for (const ch of word) { wordW += measureCtx.measureText(ch).width * state.letterSpacing; }
+
+                const spaceW = measureCtx.measureText(' ').width * state.wordSpacing;
+
+                if (curLine.length > 0 && curWidth + spaceW + wordW > contentW) {
+                    allLines.push({ type: 'text', words: curLine.slice(), width: curWidth });
+                    curLine = [word];
+                    curWidth = wordW;
+                } else {
+                    if (curLine.length > 0) curWidth += spaceW;
+                    curLine.push(word);
+                    curWidth += wordW;
+                }
+            }
+            if (curLine.length > 0) {
+                allLines.push({ type: 'text', words: curLine.slice(), width: curWidth });
+            }
+        }
+
+        // Paginate
+        const pages = [];
+        let curPageLines = [];
+        let curY = marginTop;
+
+        // Add date if enabled
+        if (state.showDate) {
+            const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+            curPageLines.push({ type: 'date', text: dateStr });
+            curY += lineH;
+        }
+
+        for (const line of allLines) {
+            const lh = line.type === 'empty' ? lineH * 0.6 : lineH;
+            if (curY + lh > H - marginBottom && curPageLines.length > 0) {
+                pages.push(curPageLines);
+                curPageLines = [];
+                curY = marginTop;
+                if (state.showDate) {
+                    // Don't repeat date on subsequent pages
+                }
+            }
+            curPageLines.push({ ...line, renderY: curY });
+            curY += lh;
+        }
+        if (curPageLines.length > 0) pages.push(curPageLines);
+        if (pages.length === 0) pages.push([]);
+
+        // Render each page
+        const canvases = [];
+        for (let p = 0; p < pages.length; p++) {
+            const cvs = document.createElement('canvas');
+            cvs.width = W * scale;
+            cvs.height = H * scale;
+            const ctx = cvs.getContext('2d');
+            ctx.scale(scale, scale);
+
+            // Paper background
+            let bgColor = PAPER_COLORS[state.paperColor] || '#ffffff';
+            if (state.paperType === 'yellow' || state.paperType === 'legal') bgColor = '#fff9c4';
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, W, H);
+
+            // Subtle paper texture
+            addPaperTexture(ctx, W, H, bgColor);
+
+            // Paper lines
+            drawPaperLines(ctx, W, H, marginTop, marginLeft, marginRight, marginBottom);
+
+            // Text
+            const pageLines = pages[p];
+            ctx.fillStyle = inkColor;
+            ctx.textBaseline = 'alphabetic';
+
+            let textY = marginTop;
+            if (state.showDate && p === 0 && pageLines.length > 0 && pageLines[0].type === 'date') {
+                ctx.font = `${Math.round(fontSize * 0.75)}px "${fontFamily}"`;
+                ctx.globalAlpha = 0.6;
+                ctx.fillText(pageLines[0].text, marginLeft, textY);
+                ctx.globalAlpha = 1.0;
+                textY += lineH;
+            }
+
+            for (const line of pageLines) {
+                if (line.type === 'date') continue;
+                if (line.type === 'empty') {
+                    textY += lineH * 0.6;
+                    continue;
+                }
+                if (textY > H - marginBottom) break;
+
+                let textX = marginLeft;
+                // Alignment
+                if (state.alignment === 'center') {
+                    textX = marginLeft + (contentW - line.width) / 2;
+                } else if (state.alignment === 'right') {
+                    textX = W - marginRight - line.width;
+                }
+
+                ctx.font = `${fontSize}px "${fontFamily}"`;
+
+                for (let w = 0; w < line.words.length; w++) {
+                    const word = line.words[w];
+                    for (let i = 0; i < word.length; i++) {
+                        const ch = word[i];
+                        const charW = ctx.measureText(ch).width;
+
+                        // Random variations
+                        const ox = (rand() - 0.5) * wobbleAmt * 4;
+                        const oy = (rand() - 0.5) * wobbleAmt * 3;
+                        const rot = (rand() - 0.5) * rotAmt * 0.06;
+                        const sc = 1 + (rand() - 0.5) * sizeAmt * 0.15;
+                        const op = 1 - rand() * opacityAmt * 0.25;
+
+                        ctx.save();
+                        ctx.globalAlpha = Math.max(0.5, op);
+                        ctx.translate(textX + charW / 2 + ox, textY + oy);
+                        ctx.rotate(rot);
+                        ctx.scale(sc, sc);
+
+                        // Ink bleed
+                        if (state.inkBleed && eStr > 0) {
+                            ctx.shadowColor = inkColor;
+                            ctx.shadowBlur = 0.3 + wobbleAmt * 0.8;
+                            ctx.shadowOffsetX = (rand() - 0.5) * 0.5;
+                            ctx.shadowOffsetY = (rand() - 0.5) * 0.5;
+                        }
+
+                        ctx.fillText(ch, -charW / 2, 0);
+                        ctx.restore();
+
+                        textX += charW * state.letterSpacing;
+                    }
+                    // Space between words
+                    if (w < line.words.length - 1) {
+                        textX += ctx.measureText(' ').width * state.wordSpacing;
+                    }
+                }
+                textY += lineH;
+            }
+
+            // Page number
+            if (state.showPageNumbers) {
+                ctx.font = `14px "DM Sans"`;
+                ctx.fillStyle = '#999';
+                ctx.globalAlpha = 0.6;
+                ctx.textAlign = 'center';
+                ctx.fillText(`${p + 1} / ${pages.length}`, W / 2, H - 25);
+                ctx.textAlign = 'start';
+                ctx.globalAlpha = 1.0;
+            }
+
+            // Signature on last page
+            if (state.includeSignature && p === pages.length - 1) {
+                const sigCvs = document.getElementById('signature-canvas');
+                const sigData = sigCvs.toDataURL();
+                const sigImg = new Image();
+                sigImg.src = sigData;
+                try {
+                    const sigW = 200;
+                    const sigH = (sigCvs.height / sigCvs.width) * sigW;
+                    ctx.drawImage(sigCvs, W - marginRight - sigW - 20, textY + 20, sigW, sigH);
+                } catch(e) {}
+            }
+
+            canvases.push(cvs);
+        }
+
+        return canvases;
+    }
+
+    function addPaperTexture(ctx, W, H, bgColor) {
+        // Very subtle grain texture
+        const tile = document.createElement('canvas');
+        const tileSize = 80;
+        tile.width = tileSize;
+        tile.height = tileSize;
+        const tCtx = tile.getContext('2d');
+        const imgData = tCtx.createImageData(tileSize, tileSize);
+        const d = imgData.data;
+        const base = parseInt(bgColor.slice(1, 3), 16);
+        for (let i = 0; i < d.length; i += 4) {
+            const n = (Math.random() - 0.5) * 6;
+            d[i] = Math.max(0, Math.min(255, base + n));
+            d[i+1] = Math.max(0, Math.min(255, base + n - 1));
+            d[i+2] = Math.max(0, Math.min(255, base + n - 2));
+            d[i+3] = 255;
+        }
+        tCtx.putImageData(imgData, 0, 0);
+        const pat = ctx.createPattern(tile, 'repeat');
+        ctx.globalAlpha = 0.15;
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1.0;
+    }
+
+    function drawPaperLines(ctx, W, H, mTop, mLeft, mRight, mBottom) {
+        const type = state.paperType;
+        const lineSpacing = state.fontSize * state.lineSpacing;
+
+        if (type === 'lined' || type === 'ruled') {
+            ctx.strokeStyle = 'rgba(100, 140, 200, 0.25)';
+            ctx.lineWidth = 0.7;
+            for (let y = mTop; y < H - mBottom; y += lineSpacing) {
+                ctx.beginPath();
+                ctx.moveTo(mLeft, y);
+                ctx.lineTo(W - mRight, y);
+                ctx.stroke();
+            }
+            if (type === 'ruled') {
+                // Left margin line
+                ctx.strokeStyle = 'rgba(200, 80, 80, 0.3)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(mLeft, 0);
+                ctx.lineTo(mLeft, H);
+                ctx.stroke();
+            }
+        } else if (type === 'grid') {
+            ctx.strokeStyle = 'rgba(100, 140, 200, 0.18)';
+            ctx.lineWidth = 0.5;
+            const gridSize = 28;
+            for (let x = mLeft; x < W - mRight; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, mTop);
+                ctx.lineTo(x, H - mBottom);
+                ctx.stroke();
+            }
+            for (let y = mTop; y < H - mBottom; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(mLeft, y);
+                ctx.lineTo(W - mRight, y);
+                ctx.stroke();
+            }
+        } else if (type === 'dotgrid') {
+            ctx.fillStyle = 'rgba(100, 140, 200, 0.3)';
+            const gridSize = 28;
+            for (let x = mLeft; x < W - mRight; x += gridSize) {
+                for (let y = mTop; y < H - mBottom; y += gridSize) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 1.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        } else if (type === 'yellow') {
+            // Legal pad red margin
+            ctx.strokeStyle = 'rgba(200, 80, 80, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(55, 0);
+            ctx.lineTo(55, H);
+            ctx.stroke();
+            // Lines
+            ctx.strokeStyle = 'rgba(100, 140, 200, 0.2)';
+            ctx.lineWidth = 0.7;
+            for (let y = mTop; y < H - mBottom; y += lineSpacing) {
+                ctx.beginPath();
+                ctx.moveTo(55, y);
+                ctx.lineTo(W - mRight, y);
+                ctx.stroke();
+            }
+        }
+    }
+
+    /* ===== Display Preview ===== */
+    let currentCanvases = [];
+
+    function displayPreview() {
+        const container = document.getElementById('preview-container');
+        container.innerHTML = '';
+        const ps = PAGE_SIZES[state.pageSize];
+        const maxW = Math.min(600, window.innerWidth - 480) * state.zoom;
+        const displayScale = maxW / ps.w;
+
+        for (let i = 0; i < currentCanvases.length; i++) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'preview-page rounded-lg overflow-hidden';
+            const img = document.createElement('img');
+            img.src = currentCanvases[i].toDataURL('image/png');
+            img.style.width = (ps.w * displayScale) + 'px';
+            img.style.height = 'auto';
+            img.style.display = 'block';
+            wrapper.appendChild(img);
+            container.appendChild(wrapper);
+        }
+
+        document.getElementById('page-info').textContent = `Page 1 of ${currentCanvases.length}`;
+    }
+
+    /* ===== Export Functions ===== */
+    function exportPNG() {
+        showToast('Rendering high-quality PNG...', 'info');
+        setTimeout(() => {
+            const canvases = renderAllPages(2);
+            for (let i = 0; i < canvases.length; i++) {
+                const link = document.createElement('a');
+                link.download = `handwrite-page-${i + 1}.png`;
+                link.href = canvases[i].toDataURL('image/png');
+                link.click();
+            }
+            showToast(`Exported ${canvases.length} page(s) as PNG`, 'success');
+        }, 100);
+    }
+
+    function exportPDF() {
+        showToast('Generating PDF...', 'info');
+        setTimeout(() => {
+            const canvases = renderAllPages(2);
+            const { jsPDF } = window.jspdf;
+            const ps = PAGE_SIZES[state.pageSize];
+            const pdf = new jsPDF({
+                orientation: 'portrait',
+                unit: 'mm',
+                format: state.pageSize.toLowerCase()
+            });
+
+            for (let i = 0; i < canvases.length; i++) {
+                if (i > 0) pdf.addPage();
+                const imgData = canvases[i].toDataURL('image/png');
+                const pdfW = state.pageSize === 'Letter' ? 215.9 : 210;
+                const pdfH = state.pageSize === 'Letter' ? 279.4 : 297;
+                pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH);
+            }
+
+            pdf.save('handwrite-notes.pdf');
+            showToast(`PDF exported with ${canvases.length} page(s)`, 'success');
+        }, 100);
+    }
+
+    /* ===== UI Helpers ===== */
+    let renderTimeout = null;
+    function scheduleRender() {
+        clearTimeout(renderTimeout);
+        renderTimeout = setTimeout(() => {
+            currentCanvases = renderAllPages(1);
+            displayPreview();
+        }, 250);
+    }
+
+    function updateState(key, value) {
+        state[key] = value;
+
+        // Update value displays
+        const valEl = document.getElementById('val-' + key);
+        if (valEl) {
+            if (['fontSize', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(key)) {
+                valEl.textContent = value + 'px';
+            } else if (['effectStrength', 'wobble', 'sizeVariation', 'opacityVariation', 'rotationVariation'].includes(key)) {
+                valEl.textContent = value + '%';
+            } else {
+                valEl.textContent = value;
+            }
+        }
+
+        // Update alignment buttons
+        if (key === 'alignment') {
+            ['left', 'center', 'right'].forEach(a => {
+                const btn = document.getElementById('align-' + a);
+                if (a === value) {
+                    btn.style.background = 'var(--accent)';
+                    btn.style.color = '#1a1a1a';
+                    btn.style.border = 'none';
+                } else {
+                    btn.style.background = 'var(--panel)';
+                    btn.style.color = 'var(--text-muted)';
+                    btn.style.border = '1px solid var(--border)';
+                }
+            });
+        }
+
+        scheduleRender();
+    }
+
+    function toggleAccordion(id) {
+        const section = document.getElementById('section-' + id);
+        const icon = document.getElementById('icon-' + id);
+        section.classList.toggle('open');
+        icon.classList.toggle('open');
+    }
+
+    function shuffleSeed() {
+        state.seed = Math.floor(Math.random() * 99999) + 1;
+        scheduleRender();
+        showToast('Handwriting variations shuffled', 'success');
+    }
+
+    function adjustZoom(delta) {
+        state.zoom = Math.max(0.5, Math.min(2.0, state.zoom + delta));
+        document.getElementById('zoom-level').textContent = Math.round(state.zoom * 100) + '%';
+        displayPreview();
+    }
+
+    function setInkColor(color) {
+        state.inkColor = color;
+        document.getElementById('custom-ink').value = color;
+        // Update active swatch
+        document.querySelectorAll('.ink-swatch').forEach(s => {
+            s.classList.toggle('active', s.dataset.color === color);
+        });
+        scheduleRender();
+    }
+
+    function clearSignature() {
+        const cvs = document.getElementById('signature-canvas');
+        const ctx = cvs.getContext('2d');
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        ctx.fillStyle = '#faf8f5';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+        scheduleRender();
+    }
+
+    function showToast(message, type) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const icon = type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle';
+        const bg = type === 'success' ? '#166534' : type === 'error' ? '#991b1b' : '#92400e';
+        toast.className = 'toast flex items-center gap-2 px-4 py-3 rounded-lg text-sm font-medium text-white shadow-lg';
+        toast.style.background = bg;
+        toast.innerHTML = `<i class="fa-solid ${icon}"></i>${message}`;
+        container.appendChild(toast);
+        setTimeout(() => toast.remove(), 3000);
+    }
+
+    /* ===== Build UI ===== */
+    function buildFontGrid() {
+        const grid = document.getElementById('font-grid');
+        FONTS.forEach(f => {
+            const btn = document.createElement('button');
+            btn.className = 'font-btn rounded-lg px-3 py-2 text-left truncate' + (f.name === state.fontFamily ? ' active' : '');
+            btn.style.fontFamily = `"${f.name}"`;
+            btn.style.background = 'var(--panel)';
+            btn.style.color = 'var(--text)';
+            btn.textContent = f.label;
+            btn.title = f.name;
+            btn.onclick = () => {
+                state.fontFamily = f.name;
+                document.querySelectorAll('.font-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                scheduleRender();
+            };
+            grid.appendChild(btn);
+        });
+    }
+
+    function buildInkSwatches() {
+        const container = document.getElementById('ink-swatches');
+        INK_PRESETS.forEach(ink => {
+            const swatch = document.createElement('div');
+            swatch.className = 'ink-swatch' + (ink.color === state.inkColor ? ' active' : '');
+            swatch.style.background = ink.color;
+            swatch.dataset.color = ink.color;
+            swatch.title = ink.name;
+            swatch.onclick = () => setInkColor(ink.color);
+            container.appendChild(swatch);
+        });
+    }
+
+    function buildPaperTypes() {
+        const grid = document.getElementById('paper-type-grid');
+        PAPER_TYPES.forEach(pt => {
+            const btn = document.createElement('button');
+            btn.className = 'paper-btn rounded-lg px-2 py-2 flex flex-col items-center gap-1' + (pt.id === state.paperType ? ' active' : '');
+            btn.style.background = 'var(--panel)';
+            btn.style.color = 'var(--text)';
+            btn.innerHTML = `<i class="fa-solid ${pt.icon} text-sm" style="color:var(--accent)"></i><span class="text-xs">${pt.label}</span>`;
+            btn.onclick = () => {
+                state.paperType = pt.id;
+                if (pt.id === 'yellow') state.paperColor = 'yellow';
+                document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                scheduleRender();
+            };
+            grid.appendChild(btn);
+        });
+    }
+
+    /* ===== Signature Pad ===== */
+    function initSignaturePad() {
+        const cvs = document.getElementById('signature-canvas');
+        const ctx = cvs.getContext('2d');
+        let drawing = false;
+        let lastX = 0, lastY = 0;
+
+        // Fill initial bg
+        ctx.fillStyle = '#faf8f5';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+        function getPos(e) {
+            const rect = cvs.getBoundingClientRect();
+            const scaleX = cvs.width / rect.width;
+            const scaleY = cvs.height / rect.height;
+            if (e.touches) {
+                return { x: (e.touches[0].clientX - rect.left) * scaleX, y: (e.touches[0].clientY - rect.top) * scaleY };
+            }
+            return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
+        }
+
+        function start(e) {
+            e.preventDefault();
+            drawing = true;
+            const pos = getPos(e);
+            lastX = pos.x;
+            lastY = pos.y;
+        }
+
+        function move(e) {
+            e.preventDefault();
+            if (!drawing) return;
+            const pos = getPos(e);
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.strokeStyle = state.inkColor;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            lastX = pos.x;
+            lastY = pos.y;
+        }
+
+        function stop(e) {
+            drawing = false;
+            if (state.includeSignature) scheduleRender();
+        }
+
+        cvs.addEventListener('mousedown', start);
+        cvs.addEventListener('mousemove', move);
+        cvs.addEventListener('mouseup', stop);
+        cvs.addEventListener('mouseleave', stop);
+        cvs.addEventListener('touchstart', start, { passive: false });
+        cvs.addEventListener('touchmove', move, { passive: false });
+        cvs.addEventListener('touchend', stop);
+    }
+
+    /* ===== Init ===== */
+    function init() {
+        buildFontGrid();
+        buildInkSwatches();
+        buildPaperTypes();
+        initSignaturePad();
+
+        const textInput = document.getElementById('text-input');
+        state.text = textInput.value;
+        textInput.addEventListener('input', () => {
+            state.text = textInput.value;
+            document.getElementById('char-count').textContent = textInput.value.length + ' chars';
+            scheduleRender();
+        });
+        document.getElementById('char-count').textContent = textInput.value.length + ' chars';
+
+        // Wait for fonts, then render
+        document.fonts.ready.then(() => {
+            currentCanvases = renderAllPages(1);
+            displayPreview();
+        });
+
+        // Open first two accordion sections by default
+        document.getElementById('section-handwriting').classList.add('open');
+        document.getElementById('icon-handwriting').classList.add('open');
+        document.getElementById('section-paper').classList.add('open');
+        document.getElementById('icon-paper').classList.add('open');
+    }
+
+    init();
+    </script>
+</body>
+</html>
