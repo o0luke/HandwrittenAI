@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HandWrite - Handwritten Notes Generator</title>
+    <title>HandWrite v2 - Handwritten Notes Generator</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Kalam:wght@300;400;700&family=Patrick+Hand&family=Satisfy&family=Shadows+Into+Light&family=Amatic+SC:wght@400;700&family=Sacramento&family=Gochi+Hand&family=Rock+Salt&family=Homemade+Apple&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -19,6 +19,11 @@
             --text: #f5f0eb;
             --text-muted: #a8a099;
             --border: #44403c;
+        }
+        if (state.customFontName && !state.customFontData) {
+            state.fontFamily = 'Caveat';
+            state.customFontName = '';
+            showToast('Saved custom font data is missing; choose the font again.', 'error');
         }
         * { box-sizing: border-box; }
         body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); }
@@ -69,11 +74,26 @@
         .glow-pulse { animation: pulse-glow 3s ease-in-out infinite; }
 
         #signature-canvas { touch-action: none; cursor: crosshair; }
+        .mobile-backdrop { display: none; }
+        .loading-indicator { min-height: 3rem; }
+        .preview-page.is-animating { animation: page-reveal 1.8s ease both; }
+        @keyframes page-reveal { from { clip-path: inset(0 0 100% 0); opacity: 0.7; } to { clip-path: inset(0); opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+        }
 
         @media (max-width: 900px) {
-            .main-layout { flex-direction: column !important; }
-            .left-panel { width: 100% !important; max-height: 50vh; }
-            .right-panel { width: 100% !important; }
+            .main-layout { flex-direction: row !important; height: auto !important; min-height: calc(100vh - 92px); }
+            .left-panel {
+                position: fixed; z-index: 60; inset: 60px auto 0 0; width: min(400px, 90vw) !important;
+                min-width: 0 !important; max-height: none; transform: translateX(-105%);
+                transition: transform 0.25s ease; box-shadow: 12px 0 32px rgba(0,0,0,.35);
+            }
+            .left-panel.mobile-open { transform: translateX(0); }
+            .mobile-backdrop.visible { display: block; position: fixed; inset: 60px 0 0 min(400px, 90vw); z-index: 55; background: rgba(0,0,0,.55); }
+            .right-panel { width: 100%; min-width: 0; min-height: calc(100vh - 60px); padding: 1rem !important; }
+            #mobile-menu-button { display: inline-flex !important; }
+            .preview-page { max-width: 100%; }
         }
     </style>
 </head>
@@ -89,11 +109,14 @@
                     <h1 class="text-lg font-bold leading-tight" style="color:var(--text)">HandWrite</h1>
                     <div class="flex items-center gap-2">
                         <span class="text-xs" style="color:var(--text-muted)">All features free</span>
-                        <span class="badge">PRO</span>
+                        <span class="badge">V2</span>
                     </div>
                 </div>
             </div>
             <div class="flex items-center gap-2">
+                <button id="mobile-menu-button" onclick="toggleMobilePanel(!document.querySelector('.left-panel').classList.contains('mobile-open'))" class="btn-secondary hidden px-3 py-2 rounded-lg text-sm items-center gap-2" aria-label="Open settings" aria-expanded="false">
+                    <i class="fa-solid fa-sliders"></i><span class="hidden sm:inline">Settings</span>
+                </button>
                 <button onclick="shuffleSeed()" class="btn-secondary px-3 py-2 rounded-lg text-sm flex items-center gap-2" title="Shuffle handwriting variations">
                     <i class="fa-solid fa-shuffle"></i><span class="hidden sm:inline">Shuffle</span>
                 </button>
@@ -108,15 +131,23 @@
     </header>
 
     <!-- Main Content -->
-    <main class="main-layout flex" style="height:calc(100vh - 60px)">
+    <main class="main-layout flex" style="height:calc(100vh - 92px)">
         <!-- Left Panel -->
         <aside class="left-panel flex flex-col border-r" style="width:400px;min-width:320px;background:var(--panel);border-color:var(--border)">
             <!-- Text Editor -->
             <div class="p-4 border-b" style="border-color:var(--border)">
                 <div class="flex items-center justify-between mb-2">
-                    <label class="text-sm font-semibold" style="color:var(--text-muted)">Your Text</label>
-                    <span id="char-count" class="text-xs" style="color:var(--text-muted)">0 chars</span>
+                    <label for="text-input" class="text-sm font-semibold" style="color:var(--text-muted)">Your Text</label>
+                    <span id="char-count" class="text-xs" style="color:var(--text-muted)" aria-live="polite">0 chars · 0 words</span>
                 </div>
+                <label for="template-select" class="sr-only">Insert a text template</label>
+                <select id="template-select" class="w-full rounded-lg px-3 py-2 mb-2 text-xs" style="background:var(--panel);color:var(--text);border:1px solid var(--border)">
+                    <option value="">Insert a template…</option>
+                    <option value="letter">Letter</option>
+                    <option value="journal">Journal</option>
+                    <option value="todo">To-do</option>
+                    <option value="note">Note</option>
+                </select>
                 <textarea id="text-input" rows="8" class="w-full rounded-lg p-3 text-sm leading-relaxed" style="background:var(--card);color:var(--text);border:1px solid var(--border)" placeholder="Type or paste your text here...">Dear Friend,
 
 I hope this letter finds you well. I wanted to share some thoughts that have been on my mind lately.
@@ -129,6 +160,7 @@ I believe we should never let this art fade away. Write a letter, keep a journal
 
 Warmly,
 Your Friend</textarea>
+                <div class="text-[11px] mt-1" style="color:var(--text-muted)">Ctrl + Enter: export PDF · Alt + ←/→: change page</div>
             </div>
 
             <!-- Controls (Scrollable) -->
@@ -141,6 +173,8 @@ Your Friend</textarea>
                     </button>
                     <div id="section-handwriting" class="accordion-content open px-4 pb-4">
                         <div id="font-grid" class="grid grid-cols-2 gap-2 mb-3"></div>
+                        <label class="block text-xs mb-1" for="font-upload" style="color:var(--text-muted)">Add your font (.ttf, .otf, .woff)</label>
+                        <input id="font-upload" type="file" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" class="w-full text-xs mb-3" aria-label="Upload a custom handwriting font">
                         <div class="space-y-3">
                             <div>
                                 <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Font Size</span><span id="val-fontSize" style="color:var(--accent)">28px</span></div>
@@ -151,7 +185,7 @@ Your Friend</textarea>
                                 <div id="ink-swatches" class="flex flex-wrap gap-2 mb-2"></div>
                                 <div class="flex items-center gap-2">
                                     <input type="color" id="custom-ink" value="#1e3a5f" class="w-8 h-8 rounded cursor-pointer" style="background:none;border:none" onchange="setInkColor(this.value)">
-                                    <span class="text-xs" style="color:var(--text-muted)">Custom color</span>
+                                    <label for="custom-ink" class="text-xs" style="color:var(--text-muted)">Custom color</label>
                                 </div>
                             </div>
                         </div>
@@ -232,6 +266,15 @@ Your Friend</textarea>
                         <i id="icon-effects" class="fa-solid fa-chevron-down accordion-icon text-xs" style="color:var(--text-muted)"></i>
                     </button>
                     <div id="section-effects" class="accordion-content px-4 pb-4 space-y-3">
+                        <label class="text-xs mb-1 block" for="preset-select" style="color:var(--text-muted)">Realism preset</label>
+                        <select id="preset-select" class="w-full rounded px-2 py-1.5 text-xs mb-2" style="background:var(--panel);color:var(--text);border:1px solid var(--border)">
+                            <option value="">Custom settings</option>
+                            <option value="Neat">Neat</option>
+                            <option value="Casual">Casual</option>
+                            <option value="Messy">Messy</option>
+                            <option value="Fountain Pen">Fountain Pen</option>
+                            <option value="Pencil">Pencil</option>
+                        </select>
                         <div>
                             <div class="flex justify-between text-xs mb-1"><span style="color:var(--text-muted)">Effect Strength</span><span id="val-effectStrength" style="color:var(--accent)">50%</span></div>
                             <input type="range" id="ctrl-effectStrength" min="0" max="100" value="50" class="w-full" oninput="updateState('effectStrength',+this.value)">
@@ -274,6 +317,10 @@ Your Friend</textarea>
                             <input type="checkbox" id="ctrl-inkBleed" class="w-4 h-4 rounded accent-amber-500" checked onchange="updateState('inkBleed',this.checked)">
                             <span class="text-sm">Ink bleed effect</span>
                         </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="ctrl-animatePreview" class="w-4 h-4 rounded accent-amber-500" onchange="updateState('animatePreview',this.checked)">
+                            <span class="text-sm">Animate writing preview</span>
+                        </label>
                         <div>
                             <label class="text-xs mb-2 block" style="color:var(--text-muted)">Signature (draw below)</label>
                             <canvas id="signature-canvas" width="340" height="100" class="w-full rounded-lg" style="background:#faf8f5;border:1px solid var(--border)"></canvas>
@@ -295,7 +342,9 @@ Your Friend</textarea>
             <div class="max-w-[700px] mx-auto">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center gap-2">
-                        <span id="page-info" class="text-sm font-semibold" style="color:var(--text-muted)">Page 1 of 1</span>
+                        <button id="page-prev" onclick="changePage(-1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)" aria-label="Previous page"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+                        <span id="page-info" class="text-sm font-semibold" style="color:var(--text-muted)" aria-live="polite">Page 1 of 1</span>
+                        <button id="page-next" onclick="changePage(1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)" aria-label="Next page"><i class="fa-solid fa-chevron-right text-xs"></i></button>
                     </div>
                     <div class="flex items-center gap-2">
                         <button onclick="adjustZoom(-0.1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)"><i class="fa-solid fa-minus text-xs"></i></button>
@@ -303,13 +352,21 @@ Your Friend</textarea>
                         <button onclick="adjustZoom(0.1)" class="w-8 h-8 rounded flex items-center justify-center" style="background:var(--card);color:var(--text-muted)"><i class="fa-solid fa-plus text-xs"></i></button>
                     </div>
                 </div>
+                <div id="loading-state" class="loading-indicator flex items-center justify-center gap-2 text-sm" style="color:var(--text-muted)" role="status">
+                    <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Preparing your pages…</span>
+                </div>
                 <div id="preview-container" class="space-y-6 flex flex-col items-center"></div>
             </div>
         </div>
     </main>
 
+    <footer class="px-4 py-2 text-center text-xs border-t" style="background:var(--panel);border-color:var(--border);color:var(--text-muted)">
+        Made with love by <a href="https://www.o0luke.site" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-amber-400">Luke</a>
+    </footer>
+
     <!-- Toast Container -->
-    <div id="toast-container" class="fixed top-20 right-4 z-[100] space-y-2"></div>
+    <button id="mobile-backdrop" class="mobile-backdrop" onclick="toggleMobilePanel(false)" aria-label="Close settings"></button>
+    <div id="toast-container" class="fixed top-20 right-4 z-[100] space-y-2" role="status" aria-live="polite"></div>
 
     <script>
     /* ===== State ===== */
@@ -338,10 +395,16 @@ Your Friend</textarea>
         showDate: false,
         inkBleed: true,
         includeSignature: false,
+        animatePreview: false,
         seed: 42,
-        zoom: 1.0
+        zoom: 1.0,
+        customFontName: '',
+        customFontData: ''
     };
 
+    const STORAGE_KEY = 'handwrite-app-state-v1';
+    const SIGNATURE_KEY = 'handwrite-signature-v1';
+    const FONT_KEY = 'handwrite-custom-font-v1';
     const PAGE_SIZES = { A4: { w: 794, h: 1123 }, Letter: { w: 816, h: 1056 } };
     const PAPER_COLORS = { white: '#ffffff', cream: '#fdf6e3', aged: '#f5f0e8', yellow: '#fff9c4' };
 
@@ -380,6 +443,80 @@ Your Friend</textarea>
         { id: 'yellow', label: 'Legal', icon: 'fa-sticky-note' },
     ];
 
+    const REALISM_PRESETS = {
+        'Neat': { effectStrength: 18, wobble: 12, sizeVariation: 10, opacityVariation: 8, rotationVariation: 8 },
+        'Casual': { effectStrength: 50, wobble: 45, sizeVariation: 38, opacityVariation: 28, rotationVariation: 35 },
+        'Messy': { effectStrength: 82, wobble: 86, sizeVariation: 76, opacityVariation: 55, rotationVariation: 78 },
+        'Fountain Pen': { effectStrength: 42, wobble: 30, sizeVariation: 24, opacityVariation: 16, rotationVariation: 24, inkBleed: true },
+        'Pencil': { effectStrength: 35, wobble: 25, sizeVariation: 30, opacityVariation: 42, rotationVariation: 18, inkBleed: false, inkColor: '#454545' }
+    };
+
+    const TEMPLATES = {
+        letter: 'Dear [Name],\n\nI hope you are doing well. I wanted to write and share a few thoughts with you.\n\n[Your message]\n\nWarmly,\n[Your name]',
+        journal: 'Date: [Date]\n\nToday I am feeling...\n\nOne thing I am grateful for:\n\nA thought I want to remember:',
+        todo: 'TO-DO\n\n[ ] __________________________\n[ ] __________________________\n[ ] __________________________\n[ ] __________________________\n\nNotes:',
+        note: 'NOTE\n\nTo: __________________________\nFrom: ________________________\n\n[Write your note here]'
+    };
+
+    // Restore only known primitive settings so stale or malformed storage cannot break the UI.
+    let restoredState = false;
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        if (saved && typeof saved === 'object') {
+            restoredState = true;
+            for (const key of Object.keys(state)) {
+                if (key in saved && typeof saved[key] === typeof state[key]) state[key] = saved[key];
+            }
+            state.customFontData = localStorage.getItem(FONT_KEY) || '';
+        }
+    } catch (error) {
+        console.warn('Could not restore saved HandWrite settings.', error);
+        showToast('Saved settings could not be read; using defaults.', 'error');
+    }
+    if (!PAGE_SIZES[state.pageSize]) state.pageSize = 'A4';
+    if (!PAPER_COLORS[state.paperColor]) state.paperColor = 'white';
+    if (!PAPER_TYPES.some(paper => paper.id === state.paperType)) state.paperType = 'lined';
+    if (!['left', 'center', 'right'].includes(state.alignment)) state.alignment = 'left';
+    for (const key of Object.keys(state)) {
+        if (typeof state[key] !== 'number') continue;
+        const control = document.getElementById('ctrl-' + key);
+        if (!control) continue;
+        const min = Number(control.min);
+        const max = Number(control.max);
+        if (Number.isFinite(min)) state[key] = Math.max(min, state[key]);
+        if (Number.isFinite(max)) state[key] = Math.min(max, state[key]);
+    }
+    if (!Number.isFinite(state.zoom)) state.zoom = 1;
+    state.zoom = Math.max(0.5, Math.min(2, state.zoom));
+    if (!Number.isFinite(state.seed)) state.seed = 42;
+    state.seed = Math.max(1, Math.floor(state.seed));
+    if (![...FONTS.map(font => font.name), state.customFontName].includes(state.fontFamily)) state.fontFamily = 'Caveat';
+
+    let saveTimeout = null;
+    function saveState() {
+        clearTimeout(saveTimeout);
+        saveTimeout = setTimeout(() => {
+            try {
+                const settings = { ...state };
+                delete settings.customFontData;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+            } catch (error) {
+                console.error('Could not save HandWrite settings.', error);
+                showToast('Could not save locally. Browser storage may be full.', 'error');
+            }
+        }, 350);
+    }
+
+    function saveSignature() {
+        try {
+            const canvas = document.getElementById('signature-canvas');
+            localStorage.setItem(SIGNATURE_KEY, canvas.toDataURL('image/png'));
+        } catch (error) {
+            console.error('Could not save the signature.', error);
+            showToast('Could not save the signature in browser storage.', 'error');
+        }
+    }
+
     /* ===== Seeded Random ===== */
     function createRng(seed) {
         let s = seed % 2147483647;
@@ -403,8 +540,7 @@ Your Friend</textarea>
         const marginBottom = state.marginBottom;
         const marginLeft = state.marginLeft;
         const marginRight = state.marginRight;
-        const contentW = W - marginLeft - marginRight;
-        const contentH = H - marginTop - marginBottom;
+        const contentW = Math.max(40, W - marginLeft - marginRight);
         const lineH = fontSize * state.lineSpacing;
         const rand = createRng(state.seed);
 
@@ -422,33 +558,59 @@ Your Friend</textarea>
         const measureCtx = document.createElement('canvas').getContext('2d');
         measureCtx.font = `${fontSize}px "${fontFamily}"`;
 
+        function measureWord(word) {
+            let width = 0;
+            for (const ch of word) width += measureCtx.measureText(ch).width * state.letterSpacing;
+            return width;
+        }
+
         for (const para of paragraphs) {
             if (para.trim() === '') {
                 allLines.push({ type: 'empty' });
                 continue;
             }
-            const words = para.split(/\s+/).filter(w => w.length > 0);
+            const rawWords = para.split(/\s+/).filter(w => w.length > 0);
+            const tokens = [];
+            let firstWord = true;
+            for (const rawWord of rawWords) {
+                let chunk = '';
+                let firstChunk = true;
+                for (const ch of rawWord) {
+                    if (chunk && measureWord(chunk + ch) > contentW) {
+                        tokens.push({ text: chunk, spaceBefore: firstChunk && !firstWord });
+                        chunk = '';
+                        firstChunk = false;
+                    }
+                    chunk += ch;
+                }
+                if (chunk) tokens.push({ text: chunk, spaceBefore: firstChunk && !firstWord });
+                firstWord = false;
+            }
             let curLine = [];
+            let curSpaces = [];
             let curWidth = 0;
 
-            for (const word of words) {
-                let wordW = 0;
-                for (const ch of word) { wordW += measureCtx.measureText(ch).width * state.letterSpacing; }
-
-                const spaceW = measureCtx.measureText(' ').width * state.wordSpacing;
+            for (const token of tokens) {
+                const word = token.text;
+                const wordW = measureWord(word);
+                const spaceW = curLine.length && token.spaceBefore ? measureCtx.measureText(' ').width * state.wordSpacing : 0;
 
                 if (curLine.length > 0 && curWidth + spaceW + wordW > contentW) {
-                    allLines.push({ type: 'text', words: curLine.slice(), width: curWidth });
+                    allLines.push({ type: 'text', words: curLine.slice(), spaces: curSpaces.slice(), width: curWidth });
                     curLine = [word];
+                    curSpaces = [];
                     curWidth = wordW;
                 } else {
-                    if (curLine.length > 0) curWidth += spaceW;
+                    if (curLine.length > 0) {
+                        curSpaces.push(spaceW);
+                        curWidth += spaceW;
+                    }
                     curLine.push(word);
                     curWidth += wordW;
                 }
             }
             if (curLine.length > 0) {
-                allLines.push({ type: 'text', words: curLine.slice(), width: curWidth });
+                allLines.push({ type: 'text', words: curLine.slice(), spaces: curSpaces.slice(), width: curWidth });
             }
         }
 
@@ -566,9 +728,7 @@ Your Friend</textarea>
                         textX += charW * state.letterSpacing;
                     }
                     // Space between words
-                    if (w < line.words.length - 1) {
-                        textX += ctx.measureText(' ').width * state.wordSpacing;
-                    }
+                    if (w < line.words.length - 1) textX += line.spaces[w] || 0;
                 }
                 textY += lineH;
             }
@@ -587,14 +747,9 @@ Your Friend</textarea>
             // Signature on last page
             if (state.includeSignature && p === pages.length - 1) {
                 const sigCvs = document.getElementById('signature-canvas');
-                const sigData = sigCvs.toDataURL();
-                const sigImg = new Image();
-                sigImg.src = sigData;
-                try {
-                    const sigW = 200;
-                    const sigH = (sigCvs.height / sigCvs.width) * sigW;
-                    ctx.drawImage(sigCvs, W - marginRight - sigW - 20, textY + 20, sigW, sigH);
-                } catch(e) {}
+                const sigW = 200;
+                const sigH = (sigCvs.height / sigCvs.width) * sigW;
+                ctx.drawImage(sigCvs, W - marginRight - sigW - 20, textY + 20, sigW, sigH);
             }
 
             canvases.push(cvs);
@@ -698,66 +853,89 @@ Your Friend</textarea>
 
     /* ===== Display Preview ===== */
     let currentCanvases = [];
+    let currentPageIndex = 0;
 
     function displayPreview() {
         const container = document.getElementById('preview-container');
         container.innerHTML = '';
+        if (!currentCanvases.length) return;
         const ps = PAGE_SIZES[state.pageSize];
-        const maxW = Math.min(600, window.innerWidth - 480) * state.zoom;
+        const availableW = window.innerWidth <= 900 ? window.innerWidth - 32 : window.innerWidth - 480;
+        const maxW = Math.max(180, Math.min(600, availableW)) * state.zoom;
         const displayScale = maxW / ps.w;
 
-        for (let i = 0; i < currentCanvases.length; i++) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'preview-page rounded-lg overflow-hidden';
-            const img = document.createElement('img');
-            img.src = currentCanvases[i].toDataURL('image/png');
-            img.style.width = (ps.w * displayScale) + 'px';
-            img.style.height = 'auto';
-            img.style.display = 'block';
-            wrapper.appendChild(img);
-            container.appendChild(wrapper);
-        }
+        currentPageIndex = Math.min(currentPageIndex, currentCanvases.length - 1);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'preview-page rounded-lg overflow-hidden' + (state.animatePreview ? ' is-animating' : '');
+        const img = document.createElement('img');
+        img.src = currentCanvases[currentPageIndex].toDataURL('image/png');
+        img.alt = `Handwritten page ${currentPageIndex + 1} of ${currentCanvases.length}`;
+        img.style.width = (ps.w * displayScale) + 'px';
+        img.style.height = 'auto';
+        img.style.display = 'block';
+        wrapper.appendChild(img);
+        container.appendChild(wrapper);
 
-        document.getElementById('page-info').textContent = `Page 1 of ${currentCanvases.length}`;
+        document.getElementById('page-info').textContent = `Page ${currentPageIndex + 1} of ${currentCanvases.length}`;
+        document.getElementById('page-prev').disabled = currentPageIndex === 0;
+        document.getElementById('page-next').disabled = currentPageIndex === currentCanvases.length - 1;
+        ['page-prev', 'page-next'].forEach(id => {
+            document.getElementById(id).style.opacity = document.getElementById(id).disabled ? '0.45' : '1';
+        });
+    }
+
+    function changePage(delta) {
+        currentPageIndex = Math.max(0, Math.min(currentCanvases.length - 1, currentPageIndex + delta));
+        displayPreview();
     }
 
     /* ===== Export Functions ===== */
     function exportPNG() {
         showToast('Rendering high-quality PNG...', 'info');
         setTimeout(() => {
-            const canvases = renderAllPages(2);
-            for (let i = 0; i < canvases.length; i++) {
-                const link = document.createElement('a');
-                link.download = `handwrite-page-${i + 1}.png`;
-                link.href = canvases[i].toDataURL('image/png');
-                link.click();
+            try {
+                const canvases = renderAllPages(2);
+                for (let i = 0; i < canvases.length; i++) {
+                    const link = document.createElement('a');
+                    link.download = `handwrite-page-${i + 1}.png`;
+                    link.href = canvases[i].toDataURL('image/png');
+                    link.click();
+                }
+                showToast(`Exported ${canvases.length} page(s) as PNG`, 'success');
+            } catch (error) {
+                console.error('PNG export failed.', error);
+                showToast('PNG export failed. Try reducing the amount of text.', 'error');
             }
-            showToast(`Exported ${canvases.length} page(s) as PNG`, 'success');
         }, 100);
     }
 
     function exportPDF() {
         showToast('Generating PDF...', 'info');
         setTimeout(() => {
-            const canvases = renderAllPages(2);
-            const { jsPDF } = window.jspdf;
-            const ps = PAGE_SIZES[state.pageSize];
-            const pdf = new jsPDF({
-                orientation: 'portrait',
-                unit: 'mm',
-                format: state.pageSize.toLowerCase()
-            });
+            try {
+                if (!window.jspdf?.jsPDF) throw new Error('jsPDF is not available.');
+                const canvases = renderAllPages(2);
+                const { jsPDF } = window.jspdf;
+                const pdf = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: state.pageSize.toLowerCase()
+                });
 
-            for (let i = 0; i < canvases.length; i++) {
-                if (i > 0) pdf.addPage();
-                const imgData = canvases[i].toDataURL('image/png');
-                const pdfW = state.pageSize === 'Letter' ? 215.9 : 210;
-                const pdfH = state.pageSize === 'Letter' ? 279.4 : 297;
-                pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH);
+                for (let i = 0; i < canvases.length; i++) {
+                    if (i > 0) pdf.addPage();
+                    const imgData = canvases[i].toDataURL('image/png');
+                    const pdfW = state.pageSize === 'Letter' ? 215.9 : 210;
+                    const pdfH = state.pageSize === 'Letter' ? 279.4 : 297;
+                    pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH);
+                }
+
+                pdf.save('handwrite-notes.pdf');
+                showToast(`PDF exported with ${canvases.length} page(s)`, 'success');
+            } catch (error) {
+                console.error('PDF export failed.', error);
+                showToast('PDF export failed. Check your connection and try again.', 'error');
             }
-
-            pdf.save('handwrite-notes.pdf');
-            showToast(`PDF exported with ${canvases.length} page(s)`, 'success');
         }, 100);
     }
 
@@ -765,14 +943,31 @@ Your Friend</textarea>
     let renderTimeout = null;
     function scheduleRender() {
         clearTimeout(renderTimeout);
+        const loading = document.getElementById('loading-state');
+        loading.classList.remove('hidden');
+        loading.classList.add('flex');
         renderTimeout = setTimeout(() => {
-            currentCanvases = renderAllPages(1);
-            displayPreview();
+            try {
+                currentCanvases = renderAllPages(1);
+                currentPageIndex = Math.min(currentPageIndex, currentCanvases.length - 1);
+                displayPreview();
+                saveState();
+            } catch (error) {
+                console.error('Preview rendering failed.', error);
+                showToast('Could not render the preview. Check your settings and text.', 'error');
+            } finally {
+                loading.classList.add('hidden');
+                loading.classList.remove('flex');
+            }
         }, 250);
     }
 
     function updateState(key, value) {
         state[key] = value;
+        const selectedPreset = REALISM_PRESETS[document.getElementById('preset-select')?.value];
+        if (!applyingPreset && selectedPreset && key in selectedPreset) {
+            document.getElementById('preset-select').value = '';
+        }
 
         // Update value displays
         const valEl = document.getElementById('val-' + key);
@@ -810,6 +1005,7 @@ Your Friend</textarea>
         const icon = document.getElementById('icon-' + id);
         section.classList.toggle('open');
         icon.classList.toggle('open');
+        document.querySelector(`[onclick="toggleAccordion('${id}')"]`)?.setAttribute('aria-expanded', String(section.classList.contains('open')));
     }
 
     function shuffleSeed() {
@@ -822,6 +1018,7 @@ Your Friend</textarea>
         state.zoom = Math.max(0.5, Math.min(2.0, state.zoom + delta));
         document.getElementById('zoom-level').textContent = Math.round(state.zoom * 100) + '%';
         displayPreview();
+        saveState();
     }
 
     function setInkColor(color) {
@@ -830,6 +1027,7 @@ Your Friend</textarea>
         // Update active swatch
         document.querySelectorAll('.ink-swatch').forEach(s => {
             s.classList.toggle('active', s.dataset.color === color);
+            s.setAttribute('aria-pressed', String(s.dataset.color === color));
         });
         scheduleRender();
     }
@@ -840,6 +1038,7 @@ Your Friend</textarea>
         ctx.clearRect(0, 0, cvs.width, cvs.height);
         ctx.fillStyle = '#faf8f5';
         ctx.fillRect(0, 0, cvs.width, cvs.height);
+        saveSignature();
         scheduleRender();
     }
 
@@ -858,9 +1057,14 @@ Your Friend</textarea>
     /* ===== Build UI ===== */
     function buildFontGrid() {
         const grid = document.getElementById('font-grid');
-        FONTS.forEach(f => {
+        const fonts = state.customFontName
+            ? [...FONTS, { name: state.customFontName, label: state.customFontName.replace(/^Uploaded /, '') }]
+            : FONTS;
+        fonts.forEach(f => {
             const btn = document.createElement('button');
+            btn.type = 'button';
             btn.className = 'font-btn rounded-lg px-3 py-2 text-left truncate' + (f.name === state.fontFamily ? ' active' : '');
+            btn.setAttribute('aria-pressed', String(f.name === state.fontFamily));
             btn.style.fontFamily = `"${f.name}"`;
             btn.style.background = 'var(--panel)';
             btn.style.color = 'var(--text)';
@@ -870,7 +1074,9 @@ Your Friend</textarea>
                 state.fontFamily = f.name;
                 document.querySelectorAll('.font-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
+                document.querySelectorAll('.font-btn').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
                 scheduleRender();
+                saveState();
             };
             grid.appendChild(btn);
         });
@@ -879,8 +1085,11 @@ Your Friend</textarea>
     function buildInkSwatches() {
         const container = document.getElementById('ink-swatches');
         INK_PRESETS.forEach(ink => {
-            const swatch = document.createElement('div');
+            const swatch = document.createElement('button');
+            swatch.type = 'button';
             swatch.className = 'ink-swatch' + (ink.color === state.inkColor ? ' active' : '');
+            swatch.setAttribute('aria-label', `${ink.name} ink`);
+            swatch.setAttribute('aria-pressed', String(ink.color === state.inkColor));
             swatch.style.background = ink.color;
             swatch.dataset.color = ink.color;
             swatch.title = ink.name;
@@ -894,14 +1103,19 @@ Your Friend</textarea>
         PAPER_TYPES.forEach(pt => {
             const btn = document.createElement('button');
             btn.className = 'paper-btn rounded-lg px-2 py-2 flex flex-col items-center gap-1' + (pt.id === state.paperType ? ' active' : '');
+            btn.setAttribute('aria-pressed', String(pt.id === state.paperType));
             btn.style.background = 'var(--panel)';
             btn.style.color = 'var(--text)';
             btn.innerHTML = `<i class="fa-solid ${pt.icon} text-sm" style="color:var(--accent)"></i><span class="text-xs">${pt.label}</span>`;
             btn.onclick = () => {
                 state.paperType = pt.id;
-                if (pt.id === 'yellow') state.paperColor = 'yellow';
+                if (pt.id === 'yellow') {
+                    state.paperColor = 'yellow';
+                    document.getElementById('ctrl-paperColor').value = 'yellow';
+                }
                 document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
+                document.querySelectorAll('.paper-btn').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
                 scheduleRender();
             };
             grid.appendChild(btn);
@@ -955,6 +1169,7 @@ Your Friend</textarea>
 
         function stop(e) {
             drawing = false;
+            saveSignature();
             if (state.includeSignature) scheduleRender();
         }
 
@@ -967,26 +1182,195 @@ Your Friend</textarea>
         cvs.addEventListener('touchend', stop);
     }
 
+    function applyStateToControls() {
+        for (const key of Object.keys(state)) {
+            const control = document.getElementById('ctrl-' + key);
+            if (control) {
+                if (control.type === 'checkbox') control.checked = Boolean(state[key]);
+                else if ('value' in control) control.value = state[key];
+            }
+            const valueLabel = document.getElementById('val-' + key);
+            if (valueLabel) {
+                const suffix = ['fontSize', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(key) ? 'px'
+                    : ['effectStrength', 'wobble', 'sizeVariation', 'opacityVariation', 'rotationVariation'].includes(key) ? '%' : '';
+                valueLabel.textContent = `${state[key]}${suffix}`;
+            }
+        }
+        document.getElementById('zoom-level').textContent = `${Math.round(state.zoom * 100)}%`;
+        document.getElementById('custom-ink').value = state.inkColor;
+        ['left', 'center', 'right'].forEach(alignment => {
+            const button = document.getElementById('align-' + alignment);
+            const active = state.alignment === alignment;
+            button.style.background = active ? 'var(--accent)' : 'var(--panel)';
+            button.style.color = active ? '#1a1a1a' : 'var(--text-muted)';
+            button.style.border = active ? 'none' : '1px solid var(--border)';
+        });
+    }
+
+    let applyingPreset = false;
+    function applyPreset(name) {
+        const preset = REALISM_PRESETS[name];
+        if (!preset) return;
+        applyingPreset = true;
+        for (const [key, value] of Object.entries(preset)) {
+            if (key === 'inkColor') setInkColor(value);
+            else updateState(key, value);
+            const control = document.getElementById('ctrl-' + key);
+            if (control) {
+                if (control.type === 'checkbox') control.checked = value;
+                else control.value = value;
+            }
+            const label = document.getElementById('val-' + key);
+            if (label) label.textContent = `${value}${key === 'effectStrength' || key === 'wobble' || key === 'sizeVariation' || key === 'opacityVariation' || key === 'rotationVariation' ? '%' : ''}`;
+        }
+        applyingPreset = false;
+        scheduleRender();
+    }
+
+    function toggleMobilePanel(open) {
+        const panel = document.querySelector('.left-panel');
+        const backdrop = document.getElementById('mobile-backdrop');
+        panel.classList.toggle('mobile-open', open);
+        backdrop.classList.toggle('visible', open);
+        const menuButton = document.getElementById('mobile-menu-button');
+        menuButton.setAttribute('aria-expanded', String(open));
+        menuButton.setAttribute('aria-label', open ? 'Close settings' : 'Open settings');
+        document.body.style.overflow = open ? 'hidden' : '';
+        if (!open) menuButton.focus();
+    }
+
+    function updateTextCount(text) {
+        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+        const charLabel = text.length === 1 ? 'char' : 'chars';
+        const wordLabel = words === 1 ? 'word' : 'words';
+        document.getElementById('char-count').textContent = `${text.length} ${charLabel} · ${words} ${wordLabel}`;
+    }
+
+    async function loadCustomFont() {
+        if (!state.customFontName) return;
+        if (!state.customFontData) {
+            state.fontFamily = 'Caveat';
+            state.customFontName = '';
+            showToast('Saved custom font data is missing; choose the font again.', 'error');
+            return;
+        }
+        try {
+            const face = new FontFace(state.customFontName, `url("${state.customFontData}")`);
+            await face.load();
+            document.fonts.add(face);
+        } catch (error) {
+            console.error('Could not load the saved custom font.', error);
+            if (state.fontFamily === state.customFontName) state.fontFamily = 'Caveat';
+            state.customFontName = '';
+            state.customFontData = '';
+            showToast('Saved custom font could not be loaded; choose another font.', 'error');
+        }
+    }
+
+    async function handleFontUpload(file) {
+        if (!file) return;
+        if (!/\.(ttf|otf|woff)$/i.test(file.name)) {
+            showToast('Choose a .ttf, .otf, or .woff font file.', 'error');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            showToast('Font files must be 5 MB or smaller.', 'error');
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => showToast('Could not read that font file.', 'error');
+        reader.onload = async () => {
+            const safeName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'Custom Font';
+            const family = `Uploaded ${safeName}`;
+            try {
+                const face = new FontFace(family, `url("${reader.result}")`);
+                await face.load();
+                document.fonts.add(face);
+                let persisted = true;
+                try {
+                    localStorage.removeItem(FONT_KEY);
+                    localStorage.setItem(FONT_KEY, reader.result);
+                } catch (storageError) {
+                    persisted = false;
+                    console.warn('Could not save the custom font for future sessions.', storageError);
+                }
+                state.customFontName = family;
+                state.customFontData = reader.result;
+                state.fontFamily = family;
+                document.getElementById('font-grid').innerHTML = '';
+                buildFontGrid();
+                scheduleRender();
+                saveState();
+                showToast(persisted ? 'Custom font added and saved on this device.' : 'Custom font added for this session; browser storage is full.', persisted ? 'success' : 'info');
+            } catch (error) {
+                console.error('Could not load uploaded font.', error);
+                showToast('This font could not be loaded. Try a valid TTF, OTF, or WOFF file.', 'error');
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
     /* ===== Init ===== */
-    function init() {
+    async function init() {
+        await loadCustomFont();
         buildFontGrid();
         buildInkSwatches();
         buildPaperTypes();
         initSignaturePad();
 
         const textInput = document.getElementById('text-input');
-        state.text = textInput.value;
+        if (restoredState) textInput.value = state.text;
+        else state.text = textInput.value;
+        applyStateToControls();
+        updateTextCount(textInput.value);
         textInput.addEventListener('input', () => {
             state.text = textInput.value;
-            document.getElementById('char-count').textContent = textInput.value.length + ' chars';
+            updateTextCount(textInput.value);
             scheduleRender();
         });
-        document.getElementById('char-count').textContent = textInput.value.length + ' chars';
+        document.getElementById('template-select').addEventListener('change', event => {
+            const template = TEMPLATES[event.target.value];
+            if (!template) return;
+            textInput.value = template;
+            state.text = template;
+            updateTextCount(template);
+            event.target.value = '';
+            scheduleRender();
+        });
+        document.getElementById('preset-select').addEventListener('change', event => applyPreset(event.target.value));
+        document.getElementById('font-upload').addEventListener('change', event => {
+            handleFontUpload(event.target.files[0]);
+            event.target.value = '';
+        });
 
-        // Wait for fonts, then render
+        // Restore the optional hand-drawn signature after initializing its canvas.
+        try {
+            const savedSignature = localStorage.getItem(SIGNATURE_KEY);
+            if (savedSignature) {
+                const image = new Image();
+                image.onload = () => {
+                    const canvas = document.getElementById('signature-canvas');
+                    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                    if (state.includeSignature) scheduleRender();
+                };
+                image.onerror = () => console.warn('Could not restore the saved signature image.');
+                image.src = savedSignature;
+            }
+        } catch (error) {
+            console.warn('Could not restore the saved signature.', error);
+        }
+
+        // Wait for local and web fonts before measuring text for the first render.
         document.fonts.ready.then(() => {
-            currentCanvases = renderAllPages(1);
-            displayPreview();
+            scheduleRender();
+        });
+        window.addEventListener('resize', displayPreview);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') toggleMobilePanel(false);
+            if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); changePage(-1); }
+            if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); changePage(1); }
+            if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); exportPDF(); }
+            if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'r') { event.preventDefault(); shuffleSeed(); }
         });
 
         // Open first two accordion sections by default
@@ -994,6 +1378,8 @@ Your Friend</textarea>
         document.getElementById('icon-handwriting').classList.add('open');
         document.getElementById('section-paper').classList.add('open');
         document.getElementById('icon-paper').classList.add('open');
+        document.querySelector('[onclick="toggleAccordion(\'handwriting\')"]').setAttribute('aria-expanded', 'true');
+        document.querySelector('[onclick="toggleAccordion(\'paper\')"]').setAttribute('aria-expanded', 'true');
     }
 
     init();
